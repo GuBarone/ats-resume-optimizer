@@ -1,0 +1,17 @@
+# Ambientes virtuais e cache Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Arquivos gerados localmente
+output/
+*.docx
+!docs/*.docx
+
+# Variáveis de ambiente e configurações locais do agente
+.env
+.env.*
+AGENTS.md
