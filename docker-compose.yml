@@ -1,0 +1,38 @@
+services:
+  redis-stack:
+    image: redis/redis-stack:latest
+    container_name: ats-redis-stack
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+      - "8001:8001"
+    environment:
+      REDIS_ARGS: "--appendonly yes"
+    volumes:
+      - redis_stack_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "FT._LIST"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  libreoffice:
+    image: gotenberg/gotenberg:8
+    container_name: ats-libreoffice-headless
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  redis_stack_data:
+    driver: local

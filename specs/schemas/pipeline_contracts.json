@@ -1,0 +1,488 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/GuBarone/ats-resume-optimizer/specs/schemas/pipeline_contracts.json",
+  "title": "ATS Resume Optimizer — Contratos Inter-Agentes (Blackboard State Machine)",
+  "description": "Contrato JSON oficial para todas as transições entre os agentes AG-00 a AG-05 e validações determinísticas TL-01 a TL-05.",
+  "$ref": "#/$defs/PipelineEnvelope",
+  "$defs": {
+    "AgentId": {
+      "type": "string",
+      "enum": ["AG-00", "AG-01", "AG-02", "AG-03", "AG-04", "AG-05"]
+    },
+    "EnvelopeStatus": {
+      "type": "string",
+      "enum": [
+        "OK",
+        "RETRY_REQUIRED",
+        "LOW_FIT_SKIPPED",
+        "BLOCKED_SECURITY",
+        "NEEDS_CLARIFICATION",
+        "FAILED"
+      ]
+    },
+    "TokenUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "output"],
+      "properties": {
+        "input": { "type": "integer", "minimum": 0 },
+        "output": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 },
+        "model_used": { "type": "string" },
+        "fallback_triggered": { "type": "boolean", "default": false }
+      }
+    },
+    "RagContextRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "score"],
+      "properties": {
+        "index": {
+          "type": "string",
+          "enum": ["idx:global_ats", "idx:session_vault", "global_ats", "session_vault"]
+        },
+        "doc_id": { "type": "string", "minLength": 1 },
+        "chunk_id": { "type": "string", "minLength": 1 },
+        "score": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+      },
+      "anyOf": [
+        { "required": ["doc_id"] },
+        { "required": ["chunk_id"] }
+      ]
+    },
+    "UserRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target_role"],
+      "properties": {
+        "target_role": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Cargo alvo exato informado pelo usuário (nunca deduzido)."
+        },
+        "resume_path": { "type": ["string", "null"] },
+        "raw_resume_text": { "type": "string", "default": "" },
+        "user_memory_context": { "type": "string", "default": "" },
+        "career_vault_documents": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["doc_id", "title", "content"],
+            "properties": {
+              "doc_id": { "type": "string", "minLength": 1 },
+              "title": { "type": "string", "minLength": 1 },
+              "content": { "type": "string", "minLength": 1 },
+              "source_type": {
+                "type": "string",
+                "enum": ["github_project", "academic_research", "portfolio", "extended_cv"]
+              }
+            }
+          }
+        },
+        "filters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "location": { "type": "string" },
+            "remote_only": { "type": "boolean", "default": false },
+            "seniority": { "type": "string" },
+            "max_job_age_days": { "type": "integer", "minimum": 1, "maximum": 30, "default": 30 }
+          }
+        }
+      }
+    },
+    "ExperienceItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["empresa", "cargo", "periodo"],
+      "properties": {
+        "empresa": { "type": "string", "minLength": 1 },
+        "cargo": { "type": "string", "minLength": 1 },
+        "periodo": { "type": "string", "minLength": 1 },
+        "conquistas": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "EducationItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instituicao", "curso", "periodo"],
+      "properties": {
+        "instituicao": { "type": "string", "minLength": 1 },
+        "curso": { "type": "string", "minLength": 1 },
+        "periodo": { "type": "string", "minLength": 1 }
+      }
+    },
+    "CareerVaultProject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id", "titulo", "descricao"],
+      "properties": {
+        "project_id": { "type": "string", "minLength": 1 },
+        "titulo": { "type": "string", "minLength": 1 },
+        "descricao": { "type": "string", "minLength": 1 },
+        "tecnologias": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        },
+        "resultados": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "CandidateProfileJSON": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nome",
+        "contato",
+        "hard_skills",
+        "experiencias",
+        "formacao",
+        "dados_suficientes",
+        "lgpd_sanitized"
+      ],
+      "properties": {
+        "nome": { "type": "string" },
+        "contato": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Apenas Cidade/UF, LinkedIn, e-mail e telefone; proibido PII sensível (SEC-02)."
+        },
+        "resumo_atual": { "type": "string", "default": "" },
+        "hard_skills": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "experiencias": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ExperienceItem" }
+        },
+        "formacao": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/EducationItem" }
+        },
+        "idiomas": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        },
+        "career_vault_projects": {
+          "type": "array",
+          "default": [],
+          "items": { "$ref": "#/$defs/CareerVaultProject" }
+        },
+        "alertas_seguranca": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        },
+        "dados_suficientes": { "type": "boolean" },
+        "lgpd_sanitized": { "type": "boolean", "const": true }
+      }
+    },
+    "JobItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "job_id",
+        "title",
+        "company",
+        "source",
+        "age_days",
+        "top_5_keywords_linkedin",
+        "hard_skills_obrigatorias"
+      ],
+      "properties": {
+        "job_id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "company": { "type": "string", "minLength": 1 },
+        "location": { "type": "string", "default": "" },
+        "source": {
+          "type": "string",
+          "enum": [
+            "jsearch",
+            "serpapi",
+            "gupy_endpoint",
+            "agent_reach",
+            "jina_search",
+            "duckduckgo_html",
+            "duckduckgo_lite",
+            "offline_baseline"
+          ]
+        },
+        "url": { "type": "string" },
+        "published_at": { "type": "string", "format": "date-time" },
+        "age_days": { "type": "integer", "minimum": 0, "maximum": 30 },
+        "top_5_keywords_linkedin": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "type": "string" }
+        },
+        "hard_skills_obrigatorias": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "hard_skills_diferenciais": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        },
+        "verbos_acao_recomendados": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        },
+        "raw_description_sanitized": { "type": "string", "default": "" }
+      }
+    },
+    "JobListJSON": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cargo_alvo", "jobs", "fontes_consultadas"],
+      "properties": {
+        "cargo_alvo": { "type": "string", "minLength": 1 },
+        "jobs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/JobItem" }
+        },
+        "fontes_consultadas": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "fallback_used": { "type": "boolean", "default": false }
+      }
+    },
+    "AdaptationPlanJSON": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "job_id",
+        "cargo_alvo",
+        "match_score",
+        "passed_prefilter",
+        "selected_vault_projects",
+        "incorporated_keywords",
+        "real_gaps"
+      ],
+      "properties": {
+        "job_id": { "type": "string", "minLength": 1 },
+        "cargo_alvo": { "type": "string", "minLength": 1 },
+        "match_score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "passed_prefilter": { "type": "boolean" },
+        "ats_parser_profile": {
+          "type": "string",
+          "enum": ["gupy", "workday", "linkedin", "greenhouse", "generic"],
+          "default": "generic"
+        },
+        "selected_vault_projects": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["project_id", "titulo", "relevance_score"],
+            "properties": {
+              "project_id": { "type": "string", "minLength": 1 },
+              "titulo": { "type": "string", "minLength": 1 },
+              "relevance_score": { "type": "number", "minimum": 0, "maximum": 1 },
+              "justification": { "type": "string" }
+            }
+          }
+        },
+        "incorporated_keywords": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "missing_keywords": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        },
+        "real_gaps": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^GAP_REAL:" },
+          "description": "Requisitos ausentes registrados sem alucinação (SEC-04)."
+        },
+        "action_verbs_suggested": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        },
+        "section_directives": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "PdfProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["validated", "page_count", "renderer", "verifier", "layout_linear_verified"],
+      "properties": {
+        "validated": { "type": "boolean", "const": true },
+        "page_count": { "type": "integer", "const": 1 },
+        "renderer": { "type": "string", "const": "libreoffice_headless" },
+        "verifier": { "type": "string", "const": "pypdf" },
+        "layout_linear_verified": { "type": "boolean", "const": true }
+      }
+    },
+    "ValidatedDocxArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "job_id",
+        "cargo_alvo",
+        "curriculo_markdown_ats",
+        "nota_estrategica_keywords",
+        "keywords_incorporadas",
+        "score_aderencia_estimado",
+        "docx_path",
+        "compaction_profile_used",
+        "retry_count",
+        "pdf_proof"
+      ],
+      "properties": {
+        "job_id": { "type": "string", "minLength": 1 },
+        "cargo_alvo": { "type": "string", "minLength": 1 },
+        "curriculo_markdown_ats": { "type": "string", "minLength": 1 },
+        "nota_estrategica_keywords": { "type": "string", "minLength": 1 },
+        "keywords_incorporadas": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "missing_keywords": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        },
+        "score_aderencia_estimado": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "docx_path": { "type": "string", "minLength": 1 },
+        "compaction_profile_used": {
+          "type": "string",
+          "enum": ["standard", "compact", "ultra_compact"]
+        },
+        "retry_count": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "pdf_proof": { "$ref": "#/$defs/PdfProof" }
+      }
+    },
+    "DownloadKit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["session_id", "ttl_hours", "expires_at", "artifacts", "human_in_the_loop_required"],
+      "properties": {
+        "session_id": { "type": "string", "format": "uuid" },
+        "ttl_hours": { "type": "integer", "minimum": 1, "maximum": 72 },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "human_in_the_loop_required": { "type": "boolean", "const": true },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["job_id", "docx_download_url", "presigned_expires_at"],
+            "properties": {
+              "job_id": { "type": "string", "minLength": 1 },
+              "docx_download_url": { "type": "string", "format": "uri" },
+              "presigned_expires_at": { "type": "string", "format": "date-time" },
+              "autofill_payload": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "SessionSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trace_id",
+        "session_id",
+        "status",
+        "target_role",
+        "total_jobs_collected",
+        "jobs_passed_prefilter",
+        "jobs_exported",
+        "token_budget"
+      ],
+      "properties": {
+        "trace_id": { "type": "string", "format": "uuid" },
+        "session_id": { "type": "string", "format": "uuid" },
+        "status": { "$ref": "#/$defs/EnvelopeStatus" },
+        "target_role": { "type": "string" },
+        "total_jobs_collected": { "type": "integer", "minimum": 0 },
+        "jobs_passed_prefilter": { "type": "integer", "minimum": 0 },
+        "jobs_exported": { "type": "integer", "minimum": 0 },
+        "token_budget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_budget_tokens", "total_prompt_tokens", "total_completion_tokens", "total_tokens_spent"],
+          "properties": {
+            "max_budget_tokens": { "type": "integer", "minimum": 1 },
+            "total_prompt_tokens": { "type": "integer", "minimum": 0 },
+            "total_completion_tokens": { "type": "integer", "minimum": 0 },
+            "total_tokens_spent": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "default": [],
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "PipelineEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trace_id",
+        "session_id",
+        "source_agent",
+        "target_agent",
+        "status",
+        "token_usage",
+        "rag_context_refs",
+        "warnings",
+        "payload"
+      ],
+      "properties": {
+        "trace_id": { "type": "string", "format": "uuid" },
+        "session_id": { "type": "string", "format": "uuid", "minLength": 1 },
+        "source_agent": { "$ref": "#/$defs/AgentId" },
+        "target_agent": { "$ref": "#/$defs/AgentId" },
+        "status": { "$ref": "#/$defs/EnvelopeStatus" },
+        "token_usage": { "$ref": "#/$defs/TokenUsage" },
+        "rag_context_refs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/RagContextRef" }
+        },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "payload": {
+          "oneOf": [
+            { "$ref": "#/$defs/UserRequest" },
+            { "$ref": "#/$defs/CandidateProfileJSON" },
+            { "$ref": "#/$defs/JobListJSON" },
+            { "$ref": "#/$defs/AdaptationPlanJSON" },
+            { "$ref": "#/$defs/ValidatedDocxArtifact" },
+            { "$ref": "#/$defs/DownloadKit" },
+            { "$ref": "#/$defs/SessionSummary" },
+            { "type": "object" }
+          ]
+        }
+      }
+    }
+  }
+}

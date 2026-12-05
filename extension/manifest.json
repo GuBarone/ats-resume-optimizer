@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "ATS Resume Optimizer — Preenchimento Assistido",
+  "version": "1.0.0",
+  "description": "Auxilia o preenchimento de formulários de candidatura (Gupy, Indeed, LinkedIn) mantendo o usuário no controle de revisão, CAPTCHA e 2FA.",
+  "permissions": ["activeTab", "storage"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "ATS Assistido"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.gupy.io/*",
+        "https://*.indeed.com/*",
+        "https://*.linkedin.com/jobs/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
