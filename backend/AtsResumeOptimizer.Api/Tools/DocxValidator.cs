@@ -97,7 +97,18 @@ public sealed class DocxValidator
         AppendParagraph(bodySb, candidate.Nome.ToUpperInvariant(), titleHalfPts, true, afterTwips, lineTwips);
         if (candidate.Contato.Count > 0)
             AppendParagraph(bodySb, string.Join(" | ", candidate.Contato), halfPts, false, afterTwips, lineTwips);
-        AppendParagraph(bodySb, $"OBJETIVO: {targetRole}", halfPts + 2, true, afterTwips, lineTwips);
+
+        var hasObjectiveHeading = Regex.IsMatch(markdownBody, @"(?im)^\s*#{1,3}\s*objetivo\b");
+        if (!hasObjectiveHeading)
+        {
+            AppendParagraph(bodySb, "OBJETIVO", halfPts + 2, true, afterTwips, lineTwips);
+            AppendInlineMarkdownParagraph(
+                bodySb,
+                $"**{targetRole}** — Foco em entregar soluções técnicas escaláveis com alta confiabilidade e impacto mensurável nos resultados da área.",
+                halfPts,
+                afterTwips,
+                lineTwips);
+        }
 
         foreach (var rawLine in markdownBody.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
@@ -106,9 +117,9 @@ public sealed class DocxValidator
             if (line.StartsWith('#'))
                 AppendParagraph(bodySb, line.TrimStart('#').Trim().ToUpperInvariant(), halfPts + 2, true, afterTwips, lineTwips);
             else if (line.StartsWith("- ") || line.StartsWith("* ") || line.StartsWith("• "))
-                AppendParagraph(bodySb, $"• {line[2..].Trim().Replace("**", "")}", halfPts, false, Math.Max(20, afterTwips - 20), lineTwips);
+                AppendInlineMarkdownParagraph(bodySb, $"• {line[2..].Trim()}", halfPts, Math.Max(20, afterTwips - 20), lineTwips);
             else
-                AppendParagraph(bodySb, line.Replace("**", ""), halfPts, false, afterTwips, lineTwips);
+                AppendInlineMarkdownParagraph(bodySb, line, halfPts, afterTwips, lineTwips);
         }
 
         var sectPr = $"<w:sectPr><w:pgMar w:top=\"{marginTwips}\" w:right=\"{marginTwips}\" w:bottom=\"{marginTwips}\" w:left=\"{marginTwips}\"/></w:sectPr>";
@@ -151,6 +162,26 @@ public sealed class DocxValidator
             $"<w:r><w:rPr><w:rFonts w:ascii=\"{_defaultFont}\" w:hAnsi=\"{_defaultFont}\"/>" +
             $"{boldTag}<w:color w:val=\"000000\"/><w:sz w:val=\"{halfPts}\"/></w:rPr>" +
             $"<w:t xml:space=\"preserve\">{escaped}</w:t></w:r></w:p>");
+    }
+
+    private void AppendInlineMarkdownParagraph(StringBuilder sb, string text, int halfPts, int afterTwips, int lineTwips)
+    {
+        sb.Append($"<w:p><w:pPr><w:spacing w:after=\"{afterTwips}\" w:line=\"{lineTwips}\" w:lineRule=\"auto\"/></w:pPr>");
+        var parts = Regex.Split(text, @"(\*\*[^*]+\*\*)");
+        foreach (var part in parts)
+        {
+            if (string.IsNullOrEmpty(part)) continue;
+            var isBold = part.Length > 4 && part.StartsWith("**", StringComparison.Ordinal) && part.EndsWith("**", StringComparison.Ordinal);
+            var clean = isBold ? part[2..^2] : part.Replace("**", string.Empty);
+            if (string.IsNullOrEmpty(clean)) continue;
+            var escaped = SecurityElement.Escape(clean) ?? string.Empty;
+            var boldTag = isBold ? "<w:b/>" : string.Empty;
+            sb.Append(
+                $"<w:r><w:rPr><w:rFonts w:ascii=\"{_defaultFont}\" w:hAnsi=\"{_defaultFont}\"/>" +
+                $"{boldTag}<w:color w:val=\"000000\"/><w:sz w:val=\"{halfPts}\"/></w:rPr>" +
+                $"<w:t xml:space=\"preserve\">{escaped}</w:t></w:r>");
+        }
+        sb.Append("</w:p>");
     }
 
     private static void WriteZipEntry(ZipArchive zip, string entryName, string content)

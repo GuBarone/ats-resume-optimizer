@@ -138,7 +138,36 @@ var sid = batchResult["session_id"].ToString()!;
 var stored = vault.GetArtifact(sid, "vaga_dotnet");
 AssertTrue(stored is not null, "Artefato deve existir para a sessão dona");
 AssertTrue(vault.GetArtifact("outra-sessao", "vaga_dotnet") is null, "Outra sessão não pode ler o artefato");
-if (stored is not null && File.Exists(stored.DocxPath)) File.Delete(stored.DocxPath);
-Console.WriteLine("[OK] Sprint 4 — TL-05 TempVault TTL <= 72h (SEC-03) e AG-00 Pipeline 1:N End-to-End");
+
+// 7. [OBJ-01] Objetivo Orientado a Metas — validação Markdown, anti-clichê, não duplicação e XML <w:b/>
+var mdAts = stored!.Artifact.CurriculoMarkdownAts;
+AssertTrue(mdAts.Contains("## OBJETIVO"), "OBJ-01: Markdown deve conter seção ## OBJETIVO");
+var objLines = mdAts.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+var objIndex = Array.FindIndex(objLines, l => l.Trim().Equals("## OBJETIVO", StringComparison.OrdinalIgnoreCase));
+AssertTrue(objIndex >= 0 && objIndex + 1 < objLines.Length, "OBJ-01: Linha do objetivo ausente");
+var objectiveText = objLines[objIndex + 1].Trim();
+var (objOk, objErrors) = OrchestratorAgent.ValidateObjectiveRule(objectiveText, "Desenvolvedor .NET Core 8", ["C#", "ASP.NET Core 8", "SQL Server", "Redis", "Vue.js"]);
+AssertTrue(objOk, $"OBJ-01 falhou na validação: {string.Join("; ", objErrors)}");
+
+var (clicheOk, _) = OrchestratorAgent.ValidateObjectiveRule("**Desenvolvedor .NET Core 8** — Busco crescer profissionalmente e contribuir para o sucesso da empresa.", "Desenvolvedor .NET Core 8", ["C#", "ASP.NET Core 8", "SQL Server"]);
+AssertTrue(!clicheOk, "OBJ-01 deveria rejeitar clichês genéricos");
+
+var (dupSkillsOk, _) = OrchestratorAgent.ValidateObjectiveRule("**Desenvolvedor .NET Core 8** — Atuar com C#, ASP.NET Core 8 e SQL Server em projetos.", "Desenvolvedor .NET Core 8", ["C#", "ASP.NET Core 8", "SQL Server"]);
+AssertTrue(!dupSkillsOk, "OBJ-01 deveria rejeitar repetição integral das ferramentas do Resumo de Qualificações");
+
+using (var zip = System.IO.Compression.ZipFile.OpenRead(stored.DocxPath))
+{
+    var xmlDoc = System.Xml.Linq.XDocument.Load(zip.GetEntry("word/document.xml")!.Open());
+    System.Xml.Linq.XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    var objetivoHeaders = xmlDoc.Descendants(w + "t").Count(t => t.Value.Trim().Equals("OBJETIVO", StringComparison.OrdinalIgnoreCase));
+    AssertTrue(objetivoHeaders == 1, $"OBJ-01: Esperado exatamente 1 cabeçalho OBJETIVO no DOCX, encontrado {objetivoHeaders}");
+    var hasBoldRole = xmlDoc.Descendants(w + "r").Any(r =>
+        r.Element(w + "rPr")?.Element(w + "b") is not null &&
+        r.Element(w + "t")?.Value == "Desenvolvedor .NET Core 8");
+    AssertTrue(hasBoldRole, "OBJ-01: Título exato da vaga deve estar em negrito (<w:b/>) no DOCX");
+}
+
+if (File.Exists(stored.DocxPath)) File.Delete(stored.DocxPath);
+Console.WriteLine("[OK] Sprint 4 — TL-05 TempVault TTL <= 72h (SEC-03), AG-00 1:N e [OBJ-01] Objetivo Orientado a Metas");
 
 Console.WriteLine("ALL ASP.NET CORE 8 SPRINT 1-4 TESTS PASSED!");

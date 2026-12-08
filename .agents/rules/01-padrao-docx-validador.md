@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "**/src/tools/docx*, **/specs/tools/tool_docx_validator.md, **/specs/agents/04_redator_ats.md"
+globs: "**/backend/AtsResumeOptimizer.Api/Tools/Docx*, **/specs/tools/tool_docx_validator.md, **/specs/agents/04_redator_ats.md"
 description: "Regras de layout ATS linear, perfis de compactação e validação determinística de 1 página via LibreOffice Headless + pypdf."
 ---
 

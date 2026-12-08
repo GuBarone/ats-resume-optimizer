@@ -161,6 +161,17 @@ public sealed class SpecLoader
         return fallback;
     }
 
+    public static bool GetBool(Dictionary<string, object?> spec, string key, bool fallback)
+    {
+        if (spec.TryGetValue(key, out var val) && val is not null)
+        {
+            if (val is bool bv) return bv;
+            if (bool.TryParse(val.ToString(), out var parsed))
+                return parsed;
+        }
+        return fallback;
+    }
+
     public static List<string> GetStringList(Dictionary<string, object?> spec, string key)
     {
         if (spec.TryGetValue(key, out var val) && val is List<object?> items)

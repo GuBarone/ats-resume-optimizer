@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "**/src/tools/jobs*, **/src/tools/web_search*, **/specs/tools/tool_job_aggregator.md, **/specs/agents/02_cacador_vagas.md"
+globs: "**/backend/AtsResumeOptimizer.Api/Tools/Job*, **/specs/tools/tool_job_aggregator.md, **/specs/agents/02_cacador_vagas.md"
 description: "Regras de coleta de vagas, deduplicação, janela temporal de 30 dias e defesa contra Indirect Prompt Injection."
 ---
 

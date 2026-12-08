@@ -12,6 +12,16 @@ namespace AtsResumeOptimizer.Api.Agents;
 /// </summary>
 public sealed class OrchestratorAgent
 {
+    private static readonly string[] ForbiddenObjectiveCliches =
+    [
+        "crescer profissionalmente",
+        "contribuir para o sucesso da empresa",
+        "buscar novos desafios",
+        "em busca de uma oportunidade",
+        "me desenvolver profissionalmente",
+        "agregar valor à empresa"
+    ];
+
     private readonly SpecLoader _specLoader;
     private readonly DocumentParser _parser;
     private readonly JobAggregator _jobAggregator;
@@ -19,6 +29,8 @@ public sealed class OrchestratorAgent
     private readonly DocxValidator _docxValidator;
     private readonly TempVaultStore _vault;
     private readonly int _maxTokenBudget;
+    private readonly int _objectiveMaxLines;
+    private readonly bool _forbidObjectiveCliches;
 
     public OrchestratorAgent(
         SpecLoader specLoader,
@@ -38,6 +50,11 @@ public sealed class OrchestratorAgent
 
         var orchSpec = specLoader.LoadAgentSpec("00_orquestrador.md");
         _maxTokenBudget = SpecLoader.GetInt(orchSpec, "max_token_budget", 12000);
+
+        var writerSpec = specLoader.LoadAgentSpec("04_redator_ats.md");
+        _objectiveMaxLines = SpecLoader.GetInt(writerSpec, "objective_max_lines", 3);
+        _forbidObjectiveCliches = SpecLoader.GetBool(writerSpec, "forbid_objective_cliches", true);
+
         retriever.IngestGlobalKnowledgeBase();
     }
 
@@ -69,7 +86,7 @@ public sealed class OrchestratorAgent
             allWarnings.AddRange(plan.RealGaps);
             if (envelope.Status != EnvelopeStatus.Ok) continue;
 
-            // AG-04 + TL-04 (Redação linear ATS + Exportação e validação 1 página)
+            // AG-04 + TL-04 (Redação linear ATS com [OBJ-01] + Exportação e validação 1 página)
             var md = BuildLinearAtsMarkdown(profile, plan);
             var nota = $"Palavras-chave incorporadas para {plan.CargoAlvo}: {string.Join(", ", plan.IncorporatedKeywords.Take(5))}.";
             var slug = SecurityGuard.SanitizeFilenameComponent($"{plan.CargoAlvo}_{plan.JobId}");
@@ -121,13 +138,89 @@ public sealed class OrchestratorAgent
         };
     }
 
-    private static string BuildLinearAtsMarkdown(CandidateProfile profile, AdaptationPlan plan)
+    /// <summary>
+    /// [OBJ-01] Objetivo Orientado a Metas: título exato da vaga em negrito seguido de 1 frase objetiva
+    /// (máx. 2–3 linhas) declarando metas técnicas e impacto de negócio, sem clichês e sem repetir a lista de ferramentas.
+    /// </summary>
+    public static string BuildGoalOrientedObjective(string targetRole, AdaptationPlan plan)
+    {
+        var role = targetRole.Trim();
+        var focus = plan.SelectedVaultProjects.Count > 0
+            ? "elevar confiabilidade arquitetural, performance de serviços críticos e previsibilidade nas entregas de produto"
+            : "entregar soluções escaláveis com alta confiabilidade técnica, eficiência operacional e impacto mensurável no negócio";
+
+        return $"**{role}** — Foco em {focus}, alinhando decisões de engenharia às prioridades estratégicas da área.";
+    }
+
+    public static (bool IsValid, List<string> Violations) ValidateObjectiveRule(
+        string objectiveLine,
+        string targetRole,
+        IReadOnlyCollection<string> summarySkills,
+        int maxLines = 3,
+        bool forbidCliches = true)
+    {
+        var violations = new List<string>();
+        var trimmed = (objectiveLine ?? string.Empty).Trim();
+        var expectedBoldPrefix = $"**{targetRole.Trim()}**";
+
+        if (!trimmed.StartsWith(expectedBoldPrefix, StringComparison.Ordinal))
+            violations.Add("OBJ-01: A seção OBJETIVO deve abrir com o título exato da vaga em negrito (**Cargo Alvo**).");
+
+        var rest = trimmed.Length > expectedBoldPrefix.Length
+            ? trimmed[expectedBoldPrefix.Length..].TrimStart(' ', '—', '-', ':', '.')
+            : string.Empty;
+
+        if (string.IsNullOrWhiteSpace(rest))
+            violations.Add("OBJ-01: Falta a frase objetiva declarando metas técnicas e de impacto de negócio após o cargo.");
+
+        // Estima máximo de ~95 caracteres por linha em A4 10.5-11pt
+        var maxChars = Math.Max(1, maxLines) * 95;
+        if (trimmed.Length > maxChars)
+            violations.Add($"OBJ-01: Texto do objetivo excede o limite estimado de {maxLines} linhas ({trimmed.Length} chars).");
+
+        if (forbidCliches)
+        {
+            var lower = trimmed.ToLowerInvariant();
+            foreach (var cliche in ForbiddenObjectiveCliches)
+            {
+                if (lower.Contains(cliche, StringComparison.Ordinal))
+                    violations.Add($"OBJ-01: Clichê genérico proibido detectado ('{cliche}').");
+            }
+        }
+
+        if (summarySkills.Count >= 3)
+        {
+            var lower = trimmed.ToLowerInvariant();
+            var repeatedAll = summarySkills.All(s => lower.Contains(s.ToLowerInvariant(), StringComparison.Ordinal));
+            if (repeatedAll)
+                violations.Add("OBJ-01: O objetivo não deve repetir integralmente a lista de ferramentas do Resumo de Qualificações.");
+        }
+
+        return (violations.Count == 0, violations);
+    }
+
+    private string BuildLinearAtsMarkdown(CandidateProfile profile, AdaptationPlan plan)
     {
         var sb = new StringBuilder();
         var skills = profile.HardSkills.Concat(plan.IncorporatedKeywords).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var summarySkills = skills.Take(5).ToList();
+        var objectiveLine = BuildGoalOrientedObjective(plan.CargoAlvo, plan);
 
-        sb.AppendLine($"## Resumo de Qualificações");
-        sb.AppendLine($"Profissional com forte atuação em {string.Join(", ", skills.Take(5))} orientada a resultados para {plan.CargoAlvo}.");
+        var (objValid, objViolations) = ValidateObjectiveRule(
+            objectiveLine,
+            plan.CargoAlvo,
+            summarySkills,
+            _objectiveMaxLines,
+            _forbidObjectiveCliches);
+
+        if (!objValid)
+            throw new InvalidOperationException($"Violação de [OBJ-01]: {string.Join("; ", objViolations)}");
+
+        sb.AppendLine("## OBJETIVO");
+        sb.AppendLine(objectiveLine);
+        sb.AppendLine();
+        sb.AppendLine("## Resumo de Qualificações");
+        sb.AppendLine($"Profissional com forte atuação em {string.Join(", ", summarySkills)} orientada a resultados para {plan.CargoAlvo}.");
         sb.AppendLine();
         sb.AppendLine("## Competências Técnicas");
         sb.AppendLine($"- {string.Join(", ", skills)}");

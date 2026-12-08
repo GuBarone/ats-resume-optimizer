@@ -1,6 +1,6 @@
 ---
 trigger: glob
-globs: "**/src/rag/**, **/specs/tools/tool_rag_retriever.md, **/specs/agents/03_rag_matcher.md"
+globs: "**/backend/AtsResumeOptimizer.Api/Rag/**, **/specs/tools/tool_rag_retriever.md, **/specs/agents/03_rag_matcher.md"
 description: "Regras de segurança multi-tenant e busca híbrida para a camada RAG sobre Redis Stack."
 ---
 

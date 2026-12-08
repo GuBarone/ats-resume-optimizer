@@ -1,10 +1,9 @@
-# Ambientes virtuais e cache Python
-.venv/
-__pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
-.pytest_cache/
+# Artefatos de build .NET / ASP.NET Core 8
+bin/
+obj/
+.vs/
+*.user
+*.suo
 
 # Arquivos gerados localmente
 output/
